@@ -1,7 +1,7 @@
 # Derived from molecularGNN_smiles
 # (https://github.com/masashitsubaki/molecularGNN_smiles),
 # Copyright (c) Masashi Tsubaki, licensed under the Apache License,
-# Version 2.0. This file has been modified; see NOTICE.
+# Version 2.0. This file has been modified; see LICENSE.
 
 import torch
 import torch.nn as nn

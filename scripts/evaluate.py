@@ -126,6 +126,12 @@ def main(argv=None):
             for mz_v, i_v in zip(pm[keep][order], pi[keep][order]):
                 preds.append({"SMILES": smiles, "mz": mz_v, "intensity": i_v})
 
+    if not rows:
+        raise SystemExit(
+            f"[ERROR] the '{args.partition}' partition of '{args.data}' is empty; "
+            f"nothing to score. Check that data/{args.data}/ holds the partition "
+            f"and that --split matches the checkpoint.")
+
     df = pd.DataFrame(rows)
     df = df[["SMILES"] + [c for c in df.columns if c != "SMILES"]]
     per_mol = os.path.join(args.out, "metrics_full_spectrum_per_molecule.csv")

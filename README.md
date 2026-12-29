@@ -173,12 +173,10 @@ The graph encoder (`src/hddcms/model/encoder.py`) and the r-radius fingerprint
 featurisation in `src/hddcms/data/preprocess.py` are derived from
 [molecularGNN_smiles](https://github.com/masashitsubaki/molecularGNN_smiles) by
 Masashi Tsubaki, licensed under the Apache License, Version 2.0. Both files have
-been modified for dense mass-spectrum prediction; see [NOTICE](NOTICE) for what
-changed.
+been modified for dense mass-spectrum prediction; see [LICENSE](LICENSE) for
+what changed.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
-
-Portions derived from molecularGNN_smiles remain under the Apache License,
-Version 2.0, as recorded in [NOTICE](NOTICE).
+MIT, with the derived portions above under the Apache License, Version 2.0 —
+see [LICENSE](LICENSE).
