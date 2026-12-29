@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Data and experiment outputs
+/data/
+/datasets/
+/output/
+/outputs/
+/checkpoints/
+*.pth
+*.pt
+*.pkl
+*.npz
+*.log
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+/runs/
