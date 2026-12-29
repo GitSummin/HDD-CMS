@@ -40,12 +40,10 @@ class ReverseDiffusionUNet(nn.Module):
         self.intermediate_features = None
 
     def _check_dep_proj(self, dep: torch.Tensor):
-        # Deliberately NOT auto-recreating dependency_proj on a shape
-        # mismatch anymore: doing so would silently replace the trained
-        # (optimizer-tracked) layer with a fresh random one mid-training,
-        # exactly the failure mode this module used to have. A mismatch
-        # here means align_tensor()'s output size changed unexpectedly
-        # upstream and should be fixed there, not papered over here.
+        # dependency_proj is never re-created on a shape mismatch: that
+        # would swap the trained, optimizer-tracked layer for a fresh random
+        # one mid-training. A mismatch means align_tensor() produced an
+        # unexpected output width, which belongs upstream, so raise here.
         in_dim = dep.size(-1)
         if in_dim != self._dep_in_dim:
             raise RuntimeError(

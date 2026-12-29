@@ -1,4 +1,8 @@
-# model/gnn.py
+# Derived from molecularGNN_smiles
+# (https://github.com/masashitsubaki/molecularGNN_smiles),
+# Copyright (c) Masashi Tsubaki, licensed under the Apache License,
+# Version 2.0. This file has been modified; see NOTICE.
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -23,15 +27,12 @@ class GraphNeuralNetwork(nn.Module):
 
 
     def update(self, adjacency, vectors, layer, _dependency_ignored=None):
-        # Graph-attention update, masked to actual bonded neighbors (+ self
-        # loop) via `adjacency`. Previously `adjacency` was accepted as a
-        # parameter but never referenced in this body - the attention was
-        # full, unmasked self-attention over every atom pair regardless of
-        # molecular connectivity, i.e. this "GNN" was blind to bonding
-        # structure entirely and only saw atoms as an unordered set of
-        # radius-1 fingerprint tokens, which makes structurally unrelated
-        # molecules collapse onto near-identical pooled embeddings. Masking
-        # restores real message passing along bonds.
+        # Graph-attention update. Attention scores are masked to bonded
+        # neighbours plus a self loop via `adjacency`, so a node aggregates
+        # only along real bonds; without that mask the layer would reduce to
+        # unmasked self-attention over an unordered atom set, and molecules
+        # with different connectivity but similar atom counts would pool to
+        # near-identical embeddings.
         h = self.W_fingerprint[layer](vectors)     # (B,N,D) or (N,D)
         if h.dim() == 2:
             N = h.size(0)

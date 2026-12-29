@@ -1,3 +1,8 @@
+# Derived from molecularGNN_smiles
+# (https://github.com/masashitsubaki/molecularGNN_smiles),
+# Copyright (c) Masashi Tsubaki, licensed under the Apache License,
+# Version 2.0. This file has been modified; see NOTICE.
+
 import numpy as np
 import torch
 import os
@@ -415,13 +420,11 @@ class FrozenVocab(dict):
     (`unk_index == len(mapping)`), instead of growing.
 
     `__contains__` always returns True so the `if x not in d: d[x] = ...`
-    growth idiom used by create_atoms() never attempts an insert (which
-    `dict.__setitem__` would otherwise silently allow, right back into the
-    bug this class exists to prevent); `__missing__` and the overridden
-    `setdefault` then route any real miss to `unk_index` instead of raising
-    or growing. Confirmed (via grep) that no code in this project's active
-    pipeline relies on `in` reporting a genuine miss for these three dicts
-    outside of that one growth idiom, so lying in `__contains__` is safe here.
+    growth idiom used by create_atoms() never attempts an insert;
+    `__missing__` and the overridden `setdefault` route any miss to
+    `unk_index` instead of raising or growing. No caller in the featurisation
+    pipeline needs `in` to report a genuine miss for these three dicts outside
+    that growth idiom.
     """
 
     def __init__(self, mapping):
@@ -438,16 +441,12 @@ class FrozenVocab(dict):
         return dict.get(self, key, self.unk_index)
 
     def __setitem__(self, key, value):
-        # Belt-and-suspenders: create_atoms()'s `if x not in d: d[x] = ...`
-        # idiom never reaches this (the __contains__ lie above short-circuits
-        # it), and create_bond_dict()/create_fingerprints() only ever mutate
-        # through the overridden setdefault() above - so this should be
-        # unreachable in the current codebase. Raising instead of silently
-        # no-op'ing is deliberate: a future caller that bypasses both idioms
-        # and assigns directly is a programming error (probably code that
-        # still assumes a growing vocabulary), and that should fail loudly
-        # during development instead of silently producing a wrong-sized
-        # embedding table much later.
+        # Unreachable from the featurisation pipeline: create_atoms() is
+        # short-circuited by __contains__ above, and create_bond_dict() and
+        # create_fingerprints() mutate only through setdefault(). Raising
+        # rather than silently ignoring the write is deliberate - a caller
+        # that assigns directly assumes a growing vocabulary, and that should
+        # fail here instead of producing a wrong-sized embedding table later.
         raise TypeError(
             f"FrozenVocab is immutable (attempted to set {key!r}={value!r}); "
             "unseen keys should read as unk_index via __getitem__/setdefault, not be inserted."
@@ -854,8 +853,8 @@ def _load_dict_generic(path, label):
     if os.path.exists(path):
         d = torch.load(path, map_location='cpu', weights_only=False)
         return dict(d)
-    print(f"[WARN] {label} not found at {path}. A fresh (per-call) mapping will be used - "
-          f"this WILL misalign fingerprint_dict lookups relative to training unless the "
-          f"checkpoint predates the fix that persists {label} (see create_datasets()).")
+    print(f"[WARN] {label} not found at {path}. A fresh (per-call) mapping will be used, "
+          f"which misaligns fingerprint_dict lookups relative to training; {label} is "
+          f"written during training by create_datasets().")
     return None
 
