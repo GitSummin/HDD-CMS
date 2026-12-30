@@ -69,7 +69,9 @@ CCO    46    220    0.220
 ```
 
 Train/validation/test partitions are drawn from `data_train.txt` and cached under
-`output/splits/`, so repeated runs on one dataset always see the same partition.
+`output/splits/`, so repeated runs on one dataset always see the same partition. The partition is
+drawn under a fixed seed of its own and does not follow `--seed`: changing the training seed
+re-initialises and re-samples the model but leaves the molecule assignment untouched.
 
 ## Training
 
@@ -81,11 +83,19 @@ python scripts/train.py --data mz_clean --split random   --out runs/random
 `--split` selects the partitioning scheme and, with it, the two settings that differ between them:
 the `scaffold` partition uses the aromatic-ring descriptor and a tighter size-aware sparsity
 multiplier, the `random` partition uses conditioning dropout and the adaptive-margin term.
-Everything else is shared and fixed; `hddcms/config.py` holds the complete configuration.
+Everything else is shared and fixed; `src/hddcms/config.py` holds the complete configuration.
+
+Optimisation takes **one step per molecule**: the loss is computed and backpropagated for a single
+molecule at a time, with no mini-batching and no gradient accumulation, so there is no batch-size
+setting. The training partition is iterated in its stored order, the same order in every epoch,
+with no shuffling. The cosine warm-restart schedule advances on the fractional position within the
+epoch, so the learning-rate trajectory follows that fixed order too.
 
 Training reports validation full-spectrum cosine every epoch, keeps `best.pth` by that score, and
 stops after 30 epochs with no new best (never before epoch 50, since the learning-rate schedule's
-first warm restart lands there). Per-epoch history is appended to `epoch_metrics.csv`.
+first warm restart lands there). Per-epoch history is appended to `epoch_metrics.csv`. Checkpoint
+selection is therefore by validation cosine only; `last.pth` is the most recent epoch and is what
+`--resume` continues from.
 
 Useful options:
 
@@ -94,7 +104,7 @@ Useful options:
 | `--epochs` | 200 | maximum epochs |
 | `--patience` | 30 | epochs with no new best before stopping |
 | `--min-epoch` | 50 | earliest epoch an early stop may fire |
-| `--seed` | 1 | seeds data order, initialisation and sampling |
+| `--seed` | 1 | seeds model initialisation and the sampled noise; not the partition, and not the training order |
 | `--resume` / `--start-epoch` | — | continue a previous run |
 
 ## Evaluation
@@ -111,7 +121,13 @@ anything below 2 % of that is treated as noise, the usual peak-picking conventio
 
 The model is rebuilt from the configuration stored inside the checkpoint, so an evaluation can
 never reconstruct a different architecture than the one that was trained; a checkpoint missing
-that record is refused rather than guessed at.
+that record is refused rather than guessed at. Only checkpoints written by `scripts/train.py` carry
+that record, which is what makes the refusal a clear error rather than a silent guess.
+
+Inference is stochastic: the initial perturbation and the first of the three reverse updates both
+draw noise. `scripts/evaluate.py` therefore pins the random state once at start-up (seed 1234) and
+scores molecules in the partition's stored order, so repeated evaluations of one checkpoint agree.
+For bitwise determinism on GPU, export `CUBLAS_WORKSPACE_CONFIG=:4096:8` before launching.
 
 Reported metrics, all over the complete peak set:
 

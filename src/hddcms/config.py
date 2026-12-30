@@ -125,9 +125,13 @@ class ModelConfig:
 
 @dataclass(frozen=True)
 class TrainConfig:
-    """Optimisation and schedule settings."""
+    """Optimisation and schedule settings.
 
-    batch_size: int = 256
+    There is no batch size: training takes one optimiser step per molecule,
+    with no mini-batching or gradient accumulation. ``scripts/train.py``
+    iterates the training partition in its stored order.
+    """
+
     lr: float = 1e-3
     max_epochs: int = 200
     schedule_total_epochs: int = 100

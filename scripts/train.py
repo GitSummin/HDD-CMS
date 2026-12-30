@@ -186,11 +186,16 @@ def main(argv=None):
         model.train()
         t_epoch = time.time()
         totals = np.zeros(5)
-        order = np.random.permutation(len(dataset_train))
+        # The training set is consumed in its stored order, identically in
+        # every epoch: there is no shuffling anywhere in the pipeline. The
+        # warm-restart schedule below advances on the fractional position
+        # within the epoch, so a fixed order also makes the learning-rate
+        # trajectory a function of the data alone.
+        n_train = len(dataset_train)
 
-        for i, idx in enumerate(order):
+        for i, row in enumerate(dataset_train):
             (_, fingerprints, adjacency, mol_sizes, _, _,
-             dependency, features, dense_target) = dataset_train[idx]
+             dependency, features, dense_target) = row
             t = torch.randint(0, model.num_timesteps, (1,), device=device)
 
             (pred_mz, pred_I, noise, pred_noise, x_t, x_tm1, z,
@@ -207,12 +212,15 @@ def main(argv=None):
                 predicted_intensity_logit_list=pred_I_logit,
                 predicted_gate_logit_list=pred_gate_logit)
 
+            # One molecule per optimiser step: the loss is computed and
+            # backpropagated for a single molecule at a time, and there is no
+            # mini-batching or gradient accumulation anywhere in the pipeline.
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(),
                                            max_norm=train_cfg.grad_clip)
             optimizer.step()
-            scheduler.step(epoch + i / max(1, len(order)))
+            scheduler.step(epoch + i / max(1, n_train))
             totals += [mag.item(), kl.item(), noise_l.item(), recon.item(), l2.item()]
 
         epoch_times.append(time.time() - t_epoch)
@@ -237,7 +245,7 @@ def main(argv=None):
             if new_log:
                 w.writerow(["epoch", "full_cosine_mean", "n_pred_peaks_mean",
                             "top1_concentration", "mag", "kl", "noise", "recon", "l2"])
-            n = max(1, len(order))
+            n = max(1, n_train)
             w.writerow([epoch_num,
                         f"{stats['full_cosine_mean']:.6f}" if stats else "",
                         f"{stats['n_pred_peaks_mean']:.4f}" if stats else "",

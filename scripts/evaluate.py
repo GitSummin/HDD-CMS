@@ -12,6 +12,10 @@ re-weight which predicted peaks are scored. The model is rebuilt from the
 configuration stored inside the checkpoint, so the architecture evaluated is
 always the one that was trained.
 
+Inference is stochastic -- the initial perturbation and the first reverse
+update both draw noise -- so the random state is pinned once at start-up to
+EVAL_SEED, and the molecules are scored in the partition's stored order.
+
 Outputs
 -------
 ``metrics_full_spectrum_per_molecule.csv``
@@ -40,6 +44,13 @@ from hddcms import (  # noqa: E402
 )
 from hddcms.data import preprocess as pp  # noqa: E402
 from hddcms.evaluation import metrics as me  # noqa: E402
+
+#: Random seed pinned before inference. The reverse process draws noise (see
+#: HDDCMS.q_sample and HDDCMS.p_sample), so without this the predicted
+#: spectra differ between two runs of the same checkpoint. It is deliberately
+#: independent of the training seed recorded in the checkpoint: evaluating a
+#: checkpoint is its own reproducible procedure.
+EVAL_SEED = 1234
 
 
 
@@ -91,6 +102,9 @@ def main(argv=None):
     args = parse_args(argv)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     os.makedirs(args.out, exist_ok=True)
+
+    torch.manual_seed(EVAL_SEED)
+    np.random.seed(EVAL_SEED)
 
     model, cfg, ckpt = load_model(args.checkpoint, device)
     split = ckpt["split"]
