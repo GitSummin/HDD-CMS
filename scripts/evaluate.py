@@ -103,8 +103,13 @@ def main(argv=None):
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     os.makedirs(args.out, exist_ok=True)
 
-    torch.manual_seed(EVAL_SEED)
-    np.random.seed(EVAL_SEED)
+    # Seed exactly as training does: pinning the seeds alone leaves
+    # cudnn.benchmark on and the nondeterministic kernel set enabled, so two
+    # runs of one checkpoint could still disagree. pp.set_seed also sets
+    # cudnn.deterministic, disables benchmark, turns on
+    # use_deterministic_algorithms and warns when CUBLAS_WORKSPACE_CONFIG is
+    # unset -- all of which evaluation needs for the same reason training does.
+    pp.set_seed(EVAL_SEED)
 
     model, cfg, ckpt = load_model(args.checkpoint, device)
     split = ckpt["split"]
