@@ -148,7 +148,10 @@ def load_rng_state(state):
                         else state["torch"])
     np.random.set_state(state["numpy"])
     random.setstate(state["python"])
-    cuda = state.get("cuda") or []
+    # .cpu() is required, not defensive: torch.load(map_location="cuda") puts
+    # these ByteTensors on the GPU, and set_rng_state_all refuses anything but
+    # a CPU ByteTensor. A CPU-only test never reaches this branch.
+    cuda = [c.cpu() if torch.is_tensor(c) else c for c in (state.get("cuda") or [])]
     if cuda and torch.cuda.is_available():
         if len(cuda) == torch.cuda.device_count():
             torch.cuda.set_rng_state_all(cuda)
