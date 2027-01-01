@@ -241,7 +241,13 @@ def compute_murcko_scaffold(smiles):
         return None
 
 
-def split_dataset_scaffold(data, dataset_name, cache_dir="output/splits", train_ratio=0.8, val_ratio=0.1, seed=1234):
+#: Seed for every partition draw. Deliberately independent of the training
+#: seed: changing --seed re-initialises and re-samples the model but must
+#: leave the molecule assignment untouched, so seeds stay comparable.
+SPLIT_SEED = 1234
+
+
+def split_dataset_scaffold(data, dataset_name, cache_dir="output/splits", train_ratio=0.8, val_ratio=0.1, seed=SPLIT_SEED):
     """ Bemis-Murcko scaffold split: whole scaffold groups (not individual
     molecules) are assigned to train/val/test, so no scaffold appears on
     both sides. Groups are shuffled (fixed seed) then filled greedily,
@@ -298,7 +304,7 @@ def split_dataset_scaffold(data, dataset_name, cache_dir="output/splits", train_
 
 
 def split_dataset_cluster(data, dataset_name, cache_dir="output/splits", train_ratio=0.8, val_ratio=0.1,
-                           cutoff=0.4, seed=1234):
+                           cutoff=0.4, seed=SPLIT_SEED):
     """ Butina (Tanimoto-distance) cluster split - a second, independent
     structural-generalization benchmark alongside split_dataset_scaffold,
     standard in molecular ML (e.g. MoleculeNet-style cluster splits)
@@ -386,9 +392,15 @@ def split_dataset_fixed(data, dataset_name, cache_dir="output/splits", train_rat
             print(f"Split loaded from cache: {cache_path}")
             return pickle.load(f)
 
-    # Save the split once it has been drawn.
-    np.random.seed(1234)
-    np.random.shuffle(data)
+    # Drawn from a generator of its own, exactly like split_dataset_scaffold
+    # and split_dataset_cluster. np.random.seed() here would reset the global
+    # NumPy stream that set_seed() had just keyed to the training seed, so a
+    # run launched with --seed 7 would continue under a seed-1234 stream.
+    # RandomState(SPLIT_SEED).shuffle reproduces the permutation the global
+    # form drew, so the cached partitions are unchanged.
+    rng = np.random.RandomState(SPLIT_SEED)
+    data = list(data)
+    rng.shuffle(data)
 
     train_size = int(len(data) * train_ratio)
     val_size = int(len(data) * val_ratio)
