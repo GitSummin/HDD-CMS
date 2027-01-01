@@ -16,16 +16,10 @@ class ReverseDiffusionUNet(nn.Module):
         )
         self.encoder = nn.TransformerEncoder(enc_layer, num_layers=num_layers)
 
-        # dependency is always interpolated to latent_dim channels by
-        # align_tensor() before it reaches this module (see
-        # DiffusionModel_Gaussian.p_sample), so the projection's input size
-        # is known at construction time. Creating it eagerly here - instead
-        # of lazily on first forward() - matters: train.py builds its
-        # optimizer over model.parameters() right after construction and
-        # before any forward pass, so a layer created lazily inside
-        # forward() is never in the optimizer's parameter list and never
-        # receives a gradient update, silently staying at its random init
-        # for the entire training run.
+        # align_tensor() always brings dependency to latent_dim channels before it
+        # reaches this module, so the input size is known here. Built eagerly on
+        # purpose: train.py takes model.parameters() before the first forward, so a
+        # layer created lazily in forward() would never enter the optimizer.
         self._dep_in_dim = latent_dim
         self.dependency_proj = nn.Linear(latent_dim, latent_dim)
         self.film = FiLM(latent_dim=latent_dim, in_channels=latent_dim + time_embed_dim)
@@ -40,10 +34,9 @@ class ReverseDiffusionUNet(nn.Module):
         self.intermediate_features = None
 
     def _check_dep_proj(self, dep: torch.Tensor):
-        # dependency_proj is never re-created on a shape mismatch: that
-        # would swap the trained, optimizer-tracked layer for a fresh random
-        # one mid-training. A mismatch means align_tensor() produced an
-        # unexpected output width, which belongs upstream, so raise here.
+        # Never re-create dependency_proj on a shape mismatch -- that would swap a
+        # trained, optimizer-tracked layer for a random one mid-run. A mismatch means
+        # align_tensor() produced an unexpected width, which belongs upstream.
         in_dim = dep.size(-1)
         if in_dim != self._dep_in_dim:
             raise RuntimeError(

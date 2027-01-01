@@ -27,10 +27,9 @@ MZ_MAX = 550.0
 BIN_WIDTH = 1.0
 N_BINS = int(round((MZ_MAX - MZ_MIN) / BIN_WIDTH)) + 1
 
-#: Intensity below this fraction of the strongest predicted peak counts as
-#: noise and is zeroed before scoring -- the usual peak-picking convention.
-#: Training-time validation and the evaluation entry point both read it from
-#: here, so the two can never score differently.
+#: Intensity below this fraction of the strongest predicted peak counts as noise
+#: and is zeroed before scoring. Training-time validation and the evaluation
+#: entry point both read it from here, so the two cannot score differently.
 PEAK_FLOOR_FRAC_OF_TOP1 = 0.02
 
 #: Diffusion timestep used at inference. It sets how much noise the denoiser

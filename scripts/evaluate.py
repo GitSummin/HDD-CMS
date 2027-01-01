@@ -45,11 +45,9 @@ from hddcms import (  # noqa: E402
 from hddcms.data import preprocess as pp  # noqa: E402
 from hddcms.evaluation import metrics as me  # noqa: E402
 
-#: Random seed pinned before inference. The reverse process draws noise (see
-#: HDDCMS.q_sample and HDDCMS.p_sample), so without this the predicted
-#: spectra differ between two runs of the same checkpoint. It is deliberately
-#: independent of the training seed recorded in the checkpoint: evaluating a
-#: checkpoint is its own reproducible procedure.
+#: Pinned before inference: the reverse process draws noise, so without it two
+#: runs of one checkpoint disagree. Independent of the training seed by design
+#: -- scoring a checkpoint is its own reproducible procedure.
 EVAL_SEED = 1234
 
 
@@ -103,12 +101,9 @@ def main(argv=None):
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     os.makedirs(args.out, exist_ok=True)
 
-    # Seed exactly as training does: pinning the seeds alone leaves
-    # cudnn.benchmark on and the nondeterministic kernel set enabled, so two
-    # runs of one checkpoint could still disagree. pp.set_seed also sets
-    # cudnn.deterministic, disables benchmark, turns on
-    # use_deterministic_algorithms and warns when CUBLAS_WORKSPACE_CONFIG is
-    # unset -- all of which evaluation needs for the same reason training does.
+    # Seed exactly as training does. Pinning the seeds alone leaves cudnn.benchmark
+    # on and the nondeterministic kernels enabled; set_seed also fixes those and
+    # warns when CUBLAS_WORKSPACE_CONFIG is unset.
     pp.set_seed(EVAL_SEED)
 
     model, cfg, ckpt = load_model(args.checkpoint, device)

@@ -19,25 +19,16 @@ from rdkit.Chem.rdPartialCharges import ComputeGasteigerCharges
 from ..config import BIN_WIDTH, MZ_MAX, MZ_MIN
 from ..evaluation.metrics import bin_spectrum
 
-# RDKit's own C++-level logger, not Python warnings - floods every log in
-# this codebase with "not removing hydrogen atom without neighbors" during
-# AddHs() on isotope-labeled SMILES (e.g. [2H]), harmless. This module is
-# This module is imported by every entry point and the logger is
-# process-global, so disabling it here once covers all of them.
+# RDKit's C++ logger, not Python warnings: AddHs() on isotope-labelled SMILES
+# such as [2H] floods every log with a harmless "not removing hydrogen atom
+# without neighbors". Process-global, so disabling it here covers every entry point.
 RDLogger.DisableLog("rdApp.warning")
 
-# ===== Aromatic-ring descriptor =====
-# Predicted peak counts are otherwise largely independent of the molecule,
-# while reference peak counts vary over an order of magnitude. The
-# strongest structural correlate of that mismatch is the number of
-# AROMATIC rings, not the total ring count: aromatic and otherwise
-# resonance-stabilised rings resist fragmentation, so such molecules give
-# sparse spectra dominated by the molecular ion. Supplying the aromatic
-# ring count as an explicit descriptor lets the model condition its peak
-# budget on that signal directly.
-# Whether the descriptor vector carries the aromatic ring count. Set from the
-# model configuration by :func:`use_aromatic_ring_feature`, so the descriptor
-# width here can never drift from the width the model was built for.
+# Aromatic rings, not total ring count, are the strongest structural correlate
+# of reference peak count: resonance-stabilised rings resist fragmentation and
+# give sparse spectra dominated by the molecular ion. Set from the model
+# configuration by use_aromatic_ring_feature(), so the descriptor width here
+# cannot drift from the width the model was built for.
 USE_AROMATIC_RING_FEATURE = False
 MODEL_FEATURE_DIM = 9
 
@@ -462,12 +453,9 @@ class FrozenVocab(dict):
         return dict.get(self, key, self.unk_index)
 
     def __setitem__(self, key, value):
-        # Unreachable from the featurisation pipeline: create_atoms() is
-        # short-circuited by __contains__ above, and create_bond_dict() and
-        # create_fingerprints() mutate only through setdefault(). Raising
-        # rather than silently ignoring the write is deliberate - a caller
-        # that assigns directly assumes a growing vocabulary, and that should
-        # fail here instead of producing a wrong-sized embedding table later.
+        # Unreachable from the featurisation pipeline, which mutates only through
+        # setdefault(). Raising is deliberate: a caller assigning directly assumes a
+        # growing vocabulary and should fail here, not produce a wrong-sized table later.
         raise TypeError(
             f"FrozenVocab is immutable (attempted to set {key!r}={value!r}); "
             "unseen keys should read as unk_index via __getitem__/setdefault, not be inserted."
@@ -612,14 +600,10 @@ def create_datasets(dataset_name, radius, device, N_outputs=5, checkpoint_dir="o
     # (3) Tensor conversion. Only the training split may grow the vocabularies.
     dataset_train = create_dataset_from_list(train_data, split_name="train")
 
-    # Freeze the vocabulary here, built from the TRAINING split only, before
-    # validation or test ever touch it. Letting these dicts grow through the
-    # held-out splits would give every unseen atom, bond or substructure its
-    # own embedding row instead of a shared UNK slot (see FrozenVocab's
-    # docstring above create_atoms()). create_dataset_from_list() never
-    # assigns these names locally - it only reads the closed-over dicts - so
-    # reassigning them here is sufficient for the val/test calls below to see
-    # the frozen versions.
+    # Freeze the vocabularies, built from the TRAINING split only, before val or
+    # test touch them. Letting them grow would give every unseen symbol its own
+    # embedding row instead of the shared UNK slot. create_dataset_from_list()
+    # only reads these closed-over names, so reassigning here is enough.
     fingerprint_dict = FrozenVocab(dict(fingerprint_dict))
     atom_dict = FrozenVocab(dict(atom_dict))
     bond_dict = FrozenVocab(dict(bond_dict))
@@ -631,10 +615,8 @@ def create_datasets(dataset_name, radius, device, N_outputs=5, checkpoint_dir="o
     test_data_raw = preprocess_data(f'data/{dataset_name}/data_test.txt', N_outputs=N_outputs)
     dataset_test  = create_dataset_from_list(test_data_raw, split_name="test")
 
-    # Persist the vocabularies built from the TRAINING split only; the
-    # validation and test splits never modify them. Any later stage must
-    # reuse these exact mappings, since rebuilding them would assign
-    # different indices than training used.
+    # Persist the training-only vocabularies. Any later stage must reuse these
+    # exact mappings; rebuilding would assign different indices than training used.
     torch.save(dict(fingerprint_dict), fingerprint_dict_path)
     torch.save(dict(atom_dict), os.path.join(checkpoint_dir, 'atom_dict.pth'))
     torch.save(dict(bond_dict), os.path.join(checkpoint_dir, 'bond_dict.pth'))
@@ -680,11 +662,8 @@ def create_split_test_dataset(
             "run create_datasets() first so the vocabularies are saved."
         )
 
-    # Wrap the loaded dictionaries in FrozenVocab. A growing defaultdict
-    # would extend the vocabulary every time evaluation met a substructure
-    # unseen in training, which leaks test information into the encoding.
-    # FrozenVocab never grows: every unseen entry maps to one shared UNK
-    # slot.
+    # FrozenVocab, not a growing defaultdict: growing here would give a substructure
+    # unseen in training its own row, leaking test information into the encoding.
     fingerprint_dict = FrozenVocab(fp_dict_loaded)
     N_fingerprints = len(fp_dict_loaded) + 1  # +1 for FrozenVocab's shared UNK slot
 
@@ -784,11 +763,8 @@ def create_split_test_dataset(
         print(f"[INFO] {split_name} split valid samples after tensor conversion: {len(dataset)}")
         return dataset
 
-    # partition="val" is used by eval/fit_intensity_calibration.py to fit a
-    # post-hoc intensity recalibration on the validation split without ever
-    # touching the test split - keeps calibration-fitting leakage-free the
-    # same way checkpoint selection already is. Every existing caller keeps
-    # the original test-set behavior via the default.
+    # partition="val" lets a post-hoc intensity calibration be fitted without
+    # touching the test split. The default keeps the original test behaviour.
     partition_data = {"test": test_data, "val": val_data, "train": train_data}[partition]
     dataset_split = _create_dataset_from_list(partition_data, split_name=f"{partition}_split")
 
@@ -809,9 +785,8 @@ def create_dataset_from_file(file_path: str, radius: int, device, checkpoint_dir
     fp_dict_loaded = load_fingerprint_dict(fingerprint_dict_path)
     if fp_dict_loaded is None:
         raise RuntimeError(f"[create_dataset_from_file] fingerprint_dict not found at {fingerprint_dict_path}")
-    # FrozenVocab, not a growing defaultdict - see FrozenVocab's docstring.
-    # This file's molecules are exactly the post-training-time input that
-    # must not be allowed to extend the vocabulary.
+    # FrozenVocab, not a growing defaultdict: these molecules are exactly the
+    # post-training input that must not extend the vocabulary.
     fingerprint_dict = FrozenVocab(fp_dict_loaded)
     N_fingerprints = len(fp_dict_loaded) + 1  # +1: FrozenVocab's shared UNK slot
 

@@ -205,9 +205,8 @@ def main(argv=None):
 
     optimizer = optim.AdamW(model.parameters(), lr=train_cfg.lr,
                             weight_decay=args.weight_decay)
-    # The first warm restart lands exactly at epoch 50, which is why no early
-    # stop is permitted before then: the restart routinely recovers a run that
-    # looks flat in the epochs just before it.
+    # The first warm restart lands at epoch 50, which is why no early stop is
+    # permitted before then: it routinely recovers a run that looks flat.
     scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer, T_0=50, T_mult=2, eta_min=1e-6)
 
@@ -217,10 +216,8 @@ def main(argv=None):
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
         if args.start_epoch is None:
-            # Taking it from the checkpoint rather than defaulting to 0: the
-            # warm-restart schedule is a function of the absolute epoch, so a
-            # silent restart at 0 would replay the opening learning rate on
-            # weights that are already far past it.
+            # From the checkpoint rather than 0: the warm-restart schedule keys off the
+            # absolute epoch, so restarting the count replays the opening learning rate.
             start_epoch = int(ckpt.get("epoch", 0))
         load_rng_state(ckpt.get("rng_state"))
         print(f"[INFO] resumed from {args.resume} at epoch {start_epoch}")
@@ -237,11 +234,9 @@ def main(argv=None):
         model.train()
         t_epoch = time.time()
         totals = np.zeros(5)
-        # The training set is consumed in its stored order, identically in
-        # every epoch: there is no shuffling anywhere in the pipeline. The
-        # warm-restart schedule below advances on the fractional position
-        # within the epoch, so a fixed order also makes the learning-rate
-        # trajectory a function of the data alone.
+        # The training set is consumed in its stored order, the same order every epoch;
+        # nothing shuffles. The schedule advances on the fractional position within
+        # the epoch, so the learning-rate trajectory follows that order too.
         n_train = len(dataset_train)
 
         for i, row in enumerate(dataset_train):
@@ -263,9 +258,7 @@ def main(argv=None):
                 predicted_intensity_logit_list=pred_I_logit,
                 predicted_gate_logit_list=pred_gate_logit)
 
-            # One molecule per optimiser step: the loss is computed and
-            # backpropagated for a single molecule at a time, and there is no
-            # mini-batching or gradient accumulation anywhere in the pipeline.
+            # One optimiser step per molecule: no mini-batching, no gradient accumulation.
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(),

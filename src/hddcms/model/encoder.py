@@ -27,12 +27,10 @@ class GraphNeuralNetwork(nn.Module):
 
 
     def update(self, adjacency, vectors, layer, _dependency_ignored=None):
-        # Graph-attention update. Attention scores are masked to bonded
-        # neighbours plus a self loop via `adjacency`, so a node aggregates
-        # only along real bonds; without that mask the layer would reduce to
-        # unmasked self-attention over an unordered atom set, and molecules
-        # with different connectivity but similar atom counts would pool to
-        # near-identical embeddings.
+        # Attention is masked to bonded neighbours plus a self loop, so a node
+        # aggregates only along real bonds. Unmasked, the layer would reduce to
+        # self-attention over an unordered atom set and molecules with different
+        # connectivity but similar composition would pool alike.
         h = self.W_fingerprint[layer](vectors)     # (B,N,D) or (N,D)
         if h.dim() == 2:
             N = h.size(0)
@@ -61,16 +59,9 @@ class GraphNeuralNetwork(nn.Module):
         x = self.embed_fingerprint(fps)             # (B,N,D) or (N,D)
         x3, was_2d = self._ensure_3d(x)
         for l in range(len(self.W_fingerprint)):
-            # Residual/skip connection: each layer used to fully REPLACE
-            # x3 rather than accumulate onto it, so 6 rounds of
-            # aggregation + L2-normalization drove every atom in a
-            # molecule to converge on an (almost) identical vector -
-            # classic GNN oversmoothing. For small molecules the
-            # within-molecule atom-atom cosine similarity reaches 1.0 after
-            # all layers, leaving pooling no per-atom signal to work with.
-            # Carrying the previous layer's representation forward lets
-            # early, less-smoothed distinguishing information survive
-            # alongside each layer's new aggregated signal.
+            # Residual connection. Replacing x3 outright oversmooths: six rounds of
+            # aggregation plus L2 normalisation drive within-molecule atom cosine to
+            # 1.0, leaving pooling no per-atom signal.
             x3 = F.normalize(x3 + self.update(adjacencies, x3, l, None), p=2, dim=-1)
         return x3.squeeze(0) if was_2d else x3      # node-wise
 
