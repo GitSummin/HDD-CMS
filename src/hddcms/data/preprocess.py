@@ -123,8 +123,9 @@ def set_seed(seed=1234):
     CUBLAS_WORKSPACE_CONFIG (required for cuBLAS determinism specifically)
     cannot be set reliably from here - it must be exported in the shell
     BEFORE the python process starts, since it has no effect once a CUDA
-    context exists. The launch scripts export CUBLAS_WORKSPACE_CONFIG=:4096:8
-    for this reason.
+    context exists. Export CUBLAS_WORKSPACE_CONFIG=:4096:8 before launching
+    scripts/train.py or scripts/evaluate.py; the warning below fires when it
+    is missing.
     """
     np.random.seed(seed)
     random.seed(seed)

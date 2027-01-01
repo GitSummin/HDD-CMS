@@ -91,6 +91,10 @@ setting. The training partition is iterated in its stored order, the same order 
 with no shuffling. The cosine warm-restart schedule advances on the fractional position within the
 epoch, so the learning-rate trajectory follows that fixed order too.
 
+Every checkpoint carries the model and optimiser state, the full configuration and the state of
+every random stream, so `--resume` continues the run as the same computation rather than restarting
+the noise schedule from a fresh seed.
+
 Training reports validation full-spectrum cosine every epoch, keeps `best.pth` by that score, and
 stops after 30 epochs with no new best (never before epoch 50, since the learning-rate schedule's
 first warm restart lands there). Per-epoch history is appended to `epoch_metrics.csv`. Checkpoint
@@ -105,7 +109,8 @@ Useful options:
 | `--patience` | 30 | epochs with no new best before stopping |
 | `--min-epoch` | 50 | earliest epoch an early stop may fire |
 | `--seed` | 1 | seeds model initialisation and the sampled noise; not the partition, and not the training order |
-| `--resume` / `--start-epoch` | — | continue a previous run |
+| `--resume` | — | continue from a checkpoint; the optimiser and every random stream are restored with the weights |
+| `--start-epoch` | the resumed checkpoint's epoch | override where the epoch counter, and with it the learning-rate schedule, picks up |
 
 ## Evaluation
 
@@ -125,9 +130,12 @@ that record is refused rather than guessed at. Only checkpoints written by `scri
 that record, which is what makes the refusal a clear error rather than a silent guess.
 
 Inference is stochastic: the initial perturbation and the first of the three reverse updates both
-draw noise. `scripts/evaluate.py` therefore pins the random state once at start-up (seed 1234) and
-scores molecules in the partition's stored order, so repeated evaluations of one checkpoint agree.
-For bitwise determinism on GPU, export `CUBLAS_WORKSPACE_CONFIG=:4096:8` before launching.
+draw noise. `scripts/evaluate.py` therefore pins the random state once at start-up (seed 1234),
+applies the same determinism settings training uses — `cudnn.deterministic`, no `cudnn.benchmark`,
+`use_deterministic_algorithms` — and scores molecules in the partition's stored order, so repeated
+evaluations of one checkpoint agree. The evaluation seed is fixed and independent of `--seed`:
+scoring a checkpoint is its own reproducible procedure. For bitwise determinism on GPU, export
+`CUBLAS_WORKSPACE_CONFIG=:4096:8` before launching; both entry points warn when it is unset.
 
 Reported metrics, all over the complete peak set:
 
