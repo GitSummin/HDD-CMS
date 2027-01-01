@@ -16,6 +16,7 @@ import argparse
 import csv
 import dataclasses
 import os
+import random
 import shutil
 import sys
 import time
@@ -58,8 +59,9 @@ def parse_args(argv=None):
     p.add_argument("--min-epoch", type=int, default=None,
                    help="allow no early stop before this epoch")
     p.add_argument("--resume", default=None, help="checkpoint to continue from")
-    p.add_argument("--start-epoch", type=int, default=0,
-                   help="completed epoch count of the checkpoint given to --resume")
+    p.add_argument("--start-epoch", type=int, default=None,
+                   help="completed epoch count of the checkpoint given to --resume "
+                        "(default: the epoch recorded in that checkpoint)")
     p.add_argument("--device", default=None, help="cuda or cpu (default: autodetect)")
     return p.parse_args(argv)
 
@@ -118,6 +120,44 @@ def validation_summary(model, dataset, device):
     }
 
 
+def rng_state():
+    """Every random stream the training loop consumes, as plain tensors."""
+    return {
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+        "numpy": np.random.get_state(),
+        "python": random.getstate(),
+    }
+
+
+def load_rng_state(state):
+    """Put the streams back where the interrupted run left them.
+
+    Without this a resumed run re-draws the per-molecule diffusion timestep
+    from a freshly seeded stream, so continuing a run is not the same
+    computation as never stopping it. Restoring is best-effort: a checkpoint
+    taken on a machine with a different GPU count cannot supply a matching
+    CUDA state, and that is reported rather than allowed to abort the resume.
+    """
+    if not state:
+        print("[WARN] this checkpoint predates RNG-state capture; the resumed "
+              "run continues from a freshly seeded stream and will not match "
+              "an uninterrupted run exactly")
+        return
+    torch.set_rng_state(state["torch"].cpu() if torch.is_tensor(state["torch"])
+                        else state["torch"])
+    np.random.set_state(state["numpy"])
+    random.setstate(state["python"])
+    cuda = state.get("cuda") or []
+    if cuda and torch.cuda.is_available():
+        if len(cuda) == torch.cuda.device_count():
+            torch.cuda.set_rng_state_all(cuda)
+        else:
+            print(f"[WARN] checkpoint holds {len(cuda)} CUDA RNG states but this "
+                  f"host has {torch.cuda.device_count()} devices; CUDA streams "
+                  f"not restored")
+
+
 def restore_best(metrics_path):
     """Recover the best score already reached, from the append-only log."""
     best_metric = best_epoch = None
@@ -168,11 +208,19 @@ def main(argv=None):
     scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
         optimizer, T_0=50, T_mult=2, eta_min=1e-6)
 
+    start_epoch = args.start_epoch or 0
     if args.resume:
         ckpt = torch.load(args.resume, map_location=device)
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
-        print(f"[INFO] resumed from {args.resume} at epoch {args.start_epoch}")
+        if args.start_epoch is None:
+            # Taking it from the checkpoint rather than defaulting to 0: the
+            # warm-restart schedule is a function of the absolute epoch, so a
+            # silent restart at 0 would replay the opening learning rate on
+            # weights that are already far past it.
+            start_epoch = int(ckpt.get("epoch", 0))
+        load_rng_state(ckpt.get("rng_state"))
+        print(f"[INFO] resumed from {args.resume} at epoch {start_epoch}")
 
     metrics_path = os.path.join(args.out, "epoch_metrics.csv")
     best_metric, best_epoch = restore_best(metrics_path)
@@ -181,7 +229,7 @@ def main(argv=None):
 
     epoch_times = []
     t_start = time.time()
-    for epoch in range(args.start_epoch, train_cfg.max_epochs):
+    for epoch in range(start_epoch, train_cfg.max_epochs):
         model.set_epoch_info(epoch, train_cfg.schedule_total_epochs)
         model.train()
         t_epoch = time.time()
@@ -237,6 +285,7 @@ def main(argv=None):
             "epoch": epoch_num,
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
+            "rng_state": rng_state(),
         }, last_path)
 
         new_log = not os.path.exists(metrics_path)
