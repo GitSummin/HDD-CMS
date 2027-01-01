@@ -137,6 +137,11 @@ evaluations of one checkpoint agree. The evaluation seed is fixed and independen
 scoring a checkpoint is its own reproducible procedure. For bitwise determinism on GPU, export
 `CUBLAS_WORKSPACE_CONFIG=:4096:8` before launching; both entry points warn when it is unset.
 
+Training is reproducible run to run on both CPU and GPU, and a resumed run reproduces an
+uninterrupted one. The fused attention backends are disabled in favour of the math backend for
+this reason: they choose a nondeterministic reduction order, and with them enabled two GPU runs
+of one seed diverge from the first epoch.
+
 Reported metrics, all over the complete peak set:
 
 - **Similarity** — cosine, NIST-weighted cosine (m/z³ · I⁰·⁶), reverse weighted cosine, spectral

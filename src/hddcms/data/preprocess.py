@@ -134,6 +134,14 @@ def set_seed(seed=1234):
     torch.backends.cudnn.deterministic = True  # for reproducibility
     torch.backends.cudnn.benchmark = False
     torch.use_deterministic_algorithms(True, warn_only=True)
+    if torch.cuda.is_available():
+        # The fused attention backends pick a nondeterministic reduction order;
+        # the math backend does not. Without this, two GPU runs of one seed
+        # diverge from the first epoch.
+        torch.backends.cuda.enable_mem_efficient_sdp(False)
+        torch.backends.cuda.enable_flash_sdp(False)
+        torch.backends.cuda.enable_cudnn_sdp(False)
+        torch.backends.cuda.enable_math_sdp(True)
     if os.environ.get("CUBLAS_WORKSPACE_CONFIG") not in (":4096:8", ":16:8"):
         print("[WARN] CUBLAS_WORKSPACE_CONFIG is not set to a cuBLAS-deterministic "
               "value (:4096:8 or :16:8) - cuBLAS ops may still be nondeterministic "
